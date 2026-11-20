@@ -25,6 +25,11 @@
 //    PORTS.parse reads one, without ports.js; man leaktest reads its rubric when it runs; the homepage's server copy
 //    has the terminal's [share] [copy] [md] in its head line (shareBar's order); and a page that comes with its result
 //    draws it at once (fast, hold) for the kinds the Worker sends one with.
+// 7. The empty map frame (mapFrame in src/worker.js): the homepage and an IP page have one between the head and the
+//    rows exactly where the terminal draws a map (an IP page: exactly when it comes with land.js), captioned as the
+//    terminal's caption (geoNote in app.js, CITY_KM, [ world view ]) for a city, anycast or a country (whose radius it
+//    leaves out); the terminal drops it on boot, and it is hidden without scripts. What stays of the server's copy is
+//    put back as new on boot (start() in app.js), so it doesn't count as a layout shift as it leaves the view.
 //
 //   node tools/check_loading.mjs        (Node 22.15 or later: it loads the Worker through module.registerHooks)
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -54,6 +59,11 @@ const reply = body => new Response(JSON.stringify(body), { headers: { 'content-t
 globalThis.fetch = async input => {
   const u = typeof input === 'string' ? input : input.url;
   const m = /^https:\/\/api\.ipinfo\.io\/(?:lookup|lite)\/([^?]+)/.exec(u);
+  // 74.1.2.4: placed in a country only; 74.1.2.5: anycast; 192.88.99.1: IPinfo's bogon (the map frames below)
+  if (m && m[1] === '192.88.99.1') return reply({ ip: '192.88.99.1', bogon: true });
+  if (m && m[1] === '74.1.2.4') return reply({ ip: '74.1.2.4', geo: { country: 'Germany', country_code: 'DE' }, as: { asn: 'AS3320', name: 'Deutsche Telekom AG', type: 'isp' } });
+  if (m && m[1] === '74.1.2.5') return reply({ ip: '74.1.2.5', geo: { city: 'Ashburn', region: 'Virginia', country: 'United States', country_code: 'US', latitude: 39.04, longitude: -77.49 },
+    as: { asn: 'AS13335', name: 'Cloudflare, Inc.', type: 'hosting' }, is_anycast: true });
   if (m) return reply({ ip: decodeURIComponent(m[1]), geo: { city: 'Coral Springs', region: 'Florida', country: 'United States', country_code: 'US', latitude: 26.27, longitude: -80.27, timezone: 'America/New_York' },
     as: { asn: 'AS7922', name: 'Comcast Cable Communications, LLC', type: 'isp' }, asn: 'AS7922', as_name: 'Comcast Cable Communications, LLC', country_code: 'US', country: 'United States' });
   if (u.startsWith('https://cloudflare-dns.com/')) return reply({ Status: 0, Answer: [] });
@@ -242,6 +252,47 @@ const kinds = JSON.parse((/const RESULT_KINDS = (\[[^\]]*\]);/.exec(app) || [])[
 ok(kinds.join() === 'ip,asn,whois,dns,mail,grade,cidr' && app.includes("const withResult = selfP || (init && (['port', 'leakshare'].includes(init.kind) || (RESULT_KINDS.includes(init.kind) && init.query)));") &&
   app.includes('fast = hold = !!withResult;') && (app.match(/echo\(cmd\); addHist\(cmd\); settle\(mark\);/g) || []).length === 3 && (app.match(/\n {6}end\(mark\);/g) || []).length === 3,
   'a page that comes with its result (the homepage, a lookup\'s page, a port\'s page, a shared leak test result) draws it at once and stays put meanwhile');
+
+console.log("-- the empty map frame (mapFrame in src/worker.js) where the terminal draws a map (geoBlock in public/app.js)");
+const CITY_KM = Number((/CITY_KM = (\d+)/.exec(app) || [])[1]);
+const geoNote = Function(slice(app, '  function geoNote(', '  function geoBlock(') + 'return geoNote;')();
+const frameOf = body => (/<figure class="geo" aria-hidden="true"><canvas><\/canvas><figcaption class="geo-cap"><span>([^<]*)<\/span><span class="geo-btn">\[ world view \]<\/span><\/figcaption><\/figure>/.exec(body) || [])[1];
+const unesc = s => s && s.replace(/&amp;/g, '&');
+// The homepage places you from Cloudflare's request.cf (edgeInfo), which a Request made here doesn't have.
+async function homeAt(cf) {
+  const req = new Request('https://ipterm.net/', { headers: { 'user-agent': CHROME, 'cf-connecting-ip': '81.2.69.142', ...NAV } });
+  Object.defineProperty(req, 'cf', { value: cf });
+  return (await W.fetch(req, env, { waitUntil() {}, passThroughOnException() {} })).text();
+}
+// what the terminal's caption says: ordinary city-level (CITY_KM), anycast (no radius), a country (its radius from land.js)
+const FRAMES = [
+  ['/74.1.2.3', geoNote({}, { km: CITY_KM, level: 'city' }, 'Coral Springs, Florida, United States')],
+  ['/74.1.2.5', geoNote({ flags: { anycast: true } }, { km: 0, level: 'city' }, 'Ashburn, Virginia, United States')],
+  ['/8.8.8.8', geoNote({}, { km: CITY_KM, level: 'city' }, 'Coral Springs, Florida, United States')],
+  ['/', geoNote({}, { km: CITY_KM, level: 'city' }, 'London, England, United Kingdom')],
+];
+for (const [path, want] of FRAMES) {
+  const body = path === '/' ? await homeAt({ city: 'London', region: 'England', country: 'GB', latitude: '51.51', longitude: '-0.13' }) : (await run(path)).body;
+  const cap = unesc(frameOf(body));
+  const order = path === '/' ? /<\/span><\/div><figure class="geo"[\s\S]*?<\/figure><dl class="kv">/.test(body)
+    : /<article class="static" id="static"><div class="head">[^\n]*?<\/div><figure class="geo"[\s\S]*?<\/figure><dl class="kv">/.test(body);
+  ok(cap === want && order, `${path}: an empty map frame between the head and the rows, captioned as the terminal's ("${cap}") with its [ world view ]`);
+}
+const de = unesc(frameOf((await run('/74.1.2.4')).body)), homeDe = unesc(frameOf(await homeAt({ country: 'DE' })));
+ok(de === 'country-level only · Germany' && homeDe === de && geoNote({}, { km: 640, level: 'country' }, 'Germany').startsWith(de + ' · ±'),
+  `/74.1.2.4 and the homepage, placed in a country only: the terminal's caption without the radius, which is land.js's ("${de}")`);
+ok(!/<figure/.test(await homeAt({})), 'the homepage has no map frame when Cloudflare has no place for you (nor does the terminal draw a map)');
+// An IP page has the frame exactly when it comes with land.js: the terminal draws a map there. (The homepage always
+// comes with land.js, for whoami.)
+for (const path of ['/74.1.2.3', '/74.1.2.4', '/74.1.2.5', '/8.8.8.8', '/192.168.1.1', '/192.88.99.1', '/2001:db8::1', '/port/22', '/AS13335', '/dns/example.test', '/whois/8.8.8.8', '/no-such-page']) {
+  const body = (await run(path)).body, frame = (body.match(/<figure class="geo"/g) || []).length, land = scripts(body).some(s => s.name === 'land');
+  ok(frame === (land ? 1 : 0), `${path}: ${frame ? 'a map frame and land.js' : 'no map frame and no land.js'}`);
+}
+ok(app.includes("stat.querySelectorAll('.head, .geo, dl, .api-ref, .badge-ref, .fix').forEach(n => n.remove());") &&
+  app.includes("btn.textContent = m.mode === 'world' ? '[ zoom in ]' : '[ world view ]';") && /@media \(scripting: none\)\{ \.static \.geo,/.test(read('public/app.css')),
+  'the terminal drops the frame when it draws its own map (whose button starts as [ world view ]), and without scripts it is hidden');
+ok(/stat\.querySelectorAll\('\.head, \.geo, dl, [^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*const parent = stat\.parentNode, at = stat\.nextSibling;\n\s*stat\.remove\(\); parent\.insertBefore\(stat, at\);/.test(app),
+  "what stays of the server's copy (its summary and links) is put back as new when the terminal takes over, so leaving the view doesn't count as a layout shift");
 
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

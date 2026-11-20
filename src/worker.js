@@ -4555,10 +4555,7 @@ async function homePage(io) {
 function homeStatic(d, p) {
   const ctry = d.country ? d.country + (d.countryCode ? ` [${d.countryCode}]` : '') : d.countryCode;
   const place = [d.city, d.region, ctry].filter(Boolean).join(', ');
-  const city = d.lat != null && d.lon != null;
-  const map = city || d.countryCode
-    ? `<figure class="geo" aria-hidden="true"><canvas></canvas><figcaption class="geo-cap"><span>${esc(city ? 'approximate area' : 'country-level only · ' + (d.country || d.countryCode))}</span></figcaption></figure>`
-    : '';
+  const map = mapFrame(d);
   const link = (href, text) => `<a class="cmd" href="${esc(encodePath(href))}">${esc(text)}</a>`;
   const row = (k, html, cls = '') => `<dt${cls ? ` class="${cls}${cls === 'js-only' ? '' : 'l'}"` : ''}>${esc(k)}</dt><dd${cls ? ` class="${cls}"` : ''}>${html}</dd>`;
   const pub = !nonPublicReason(p);
@@ -4738,7 +4735,7 @@ function ipPage(io, d, status, route = null) {
     (ipinfoFixes(d) ? IPINFO_FIX : '');
   return shell(io, { status, path, title, desc, noindex: start, initial: { kind: 'ip', query: ip, data: d },
     cache: d.blockLate ? 'no-store' : null,                // sent before its registry date arrived (withBlock)
-    body: staticBlock(ip, [v, 'public'], rows, summary, links) });
+    body: staticBlock(ip, [v, 'public'], rows, summary, links, mapFrame(d)) });
 }
 
 // route: the routing of a public prefix (routeLookup()), { error } if it didn't load, or null for private ranges.
@@ -5031,8 +5028,22 @@ const andList = a => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' 
 
 // rows: [key, value]. A value is made a string and escaped, whatever its shape (upstream JSON can hold anything), unless
 // it is Markup.
-function staticBlock(heading, tags, rows, summary, extra = '') {
-  return `<article class="static" id="static">${headHtml(heading, tags)}${kvHtml(rows)}<p class="ln">${esc(summary)}</p>${extra}</article>`;
+// map: an empty map frame between the header and the rows, as the terminal draws its map there (mapFrame()).
+function staticBlock(heading, tags, rows, summary, extra = '', map = '') {
+  return `<article class="static" id="static">${headHtml(heading, tags)}${map}${kvHtml(rows)}<p class="ln">${esc(summary)}</p>${extra}</article>`;
+}
+// An empty map frame the size of the one the terminal draws for a placed address (geoBlock() in app.js), for the
+// homepage and a public address's page, which come with land.js (libsFor()): its rows then don't move when the map
+// arrives. The caption is worded as the terminal's (geoNote(), with its [ world view ] button), so it wraps onto the
+// same number of lines, except that a country's radius is land.js's, which the Worker doesn't have. A city's is
+// CITY_KM in app.js. Hidden without scripts (app.css); the terminal drops it on boot (start() in app.js).
+function mapFrame(d) {
+  const city = d.lat != null && d.lon != null;
+  if (!city && !d.countryCode) return '';
+  const note = d.flags && d.flags.anycast ? 'anycast · served from many locations'
+    : city ? 'approximate area · ±50 km' : 'country-level only · ' + (d.country || d.countryCode);
+  return `<figure class="geo" aria-hidden="true"><canvas></canvas><figcaption class="geo-cap"><span>${esc(note)}</span>` +
+    `<span class="geo-btn">[ world view ]</span></figcaption></figure>`;
 }
 // A result's header line and its rows (dl.kv), as staticBlock() draws them and a section under it does (resolverBlock):
 // the terminal drops both on boot and draws its own. Rows without a value are left out.

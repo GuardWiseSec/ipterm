@@ -1976,6 +1976,21 @@ asks for, and how rarely:
   of the boot leaves it, so nothing moves when the sponsored line or `next:` arrive. The homepage's server copy has
   the `[share] [copy] [md]` the terminal draws (`homeStatic()`; on a phone it wraps to a line of its own), so its swap
   moves nothing. Commands typed afterwards type out as before.
+- **An empty map frame where the map goes.** The homepage and a public address's page (where they come with
+  `land.js`) have an empty frame the size of the terminal's map between the head and the rows (`mapFrame()` in
+  `src/worker.js`). Its caption is worded like the terminal's (`geoNote()`, with its `[ world view ]` button), so it
+  wraps onto as many lines. The exception is a country's radius, which only `land.js` knows, so a country-level
+  caption leaves it out. The terminal drops the frame as it draws its own map (`start()`), and it is hidden without
+  JavaScript. An IP page's rows used to move down by the map's height as the terminal took over: 235 px on a phone
+  (375×812), 346 px on a desktop (1280×800). They now move only by what the terminal draws above its result: its
+  command line, and on a phone the `[share] [copy] [md]` line its head gains. That is 59 px on a phone, 23 px on a
+  desktop, and 105 px at 320×460, where both of those wrap.
+- **No layout shift as the terminal takes over.** What stays of a result page's server copy (its summary sentence and
+  links) leaves the view in the frame the terminal's result arrives in. Since it moved up there, Chrome counted it as
+  a layout shift even though nothing on screen jumps: CLS 0.24 to 0.38 on an IP page, 0.49 on `/port/22` and 0.65 on
+  `/AS13335` on a phone. `start()` now removes it and puts it straight back, so Chrome takes it for new, and new
+  content doesn't count. Those pages are now at 0.004 to 0.03. The 0.03 left is the preloaded fonts arriving after
+  the first paint of a cold load (the logo narrows, the prompt moves a few pixels), the same before and after.
 - **The prompt before the script.** The prompt is a form to `/go` with the command as `q`: Enter before `app.js` runs,
   or without JavaScript, goes to the page for what was typed (see "Address-bar search") instead of reloading the
   same page. Once `app.js` runs, it handles the form itself.
@@ -1998,6 +2013,17 @@ First paint is about 0.1 s later on a cold visit at that speed (`/privacy` 0.50 
 font preloads, which share the connection with `app.css` (without them, the same pages paint as before). Cloudflare's
 HTTP/2 and HTTP/3 send the stylesheet first, which the local server doesn't, so live it should cost less; it buys a
 first paint that doesn't reflow when VT323 arrives. A return visit has the fonts already.
+
+The CLS row above was measured with Chrome drawing only the frames the page asked for, which missed the shift as the
+terminal takes over. That shift showed up in every load once a script kept frames coming throughout, as the
+next pass did. That pass (the empty map frame, and the server copy put back as new) measured CLS the same way, the
+same phone and network, three cold loads each:
+
+| CLS | Before | After |
+| --- | --- | --- |
+| an address placed by city, by country only, as anycast | 0.375, 0.235, 0.29 to 0.30 | 0.004 to 0.03 |
+| `/8.8.8.8`, `/port/22`, `/AS13335` | 0.36 to 0.375, 0.494, 0.63 to 0.65 | 0.004 to 0.03 |
+| `/dns/example.com`, `/` | 0.03, 0.004 | 0.03, 0.004 |
 
 ## Request limits
 
@@ -2512,7 +2538,9 @@ script or stylesheet; and with no ETags the deployed version's id stands in. A s
 whole page for the file's own ETag, which browsers kept from before), the font preloads, the prompt's form and `/go`.
 Then `public/app.js` against stand-ins: `lib()` loads once from the page's address, falls back to `/<file>.js`, says
 null on a failure and tries again; `hrefFor()` links a port exactly as `PORTS.parse` reads one; and the homepage's
-server copy ends its head line with `shareBar()`'s buttons.
+server copy ends its head line with `shareBar()`'s buttons. Last the empty map frame: on the homepage and on an
+address placed by city, by country only, as anycast and as a resolver, it sits between the head and the rows with
+the caption `geoNote()` gives (`CITY_KM` included), and an IP page has one exactly when it comes with `land.js`.
 
 ## License
 
