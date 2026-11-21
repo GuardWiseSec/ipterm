@@ -42,14 +42,15 @@
   // On small screens a whole result doesn't fit; bring a key line (your IP) into view instead of the prompt. A touch
   // screen's prompt sticks over the screen's foot (app.css), so what it covers counts as out of view. slack: px at the
   // node's foot that may be hidden (the empty leading under the big IP's line).
-  const reveal = (node, slack = 0) => {
+  // at: where it goes, px from the top of the screen (a page's first result: where the server's copy had its command)
+  const reveal = (node, slack = 0, at = 16) => {
     if (!node) return;
     const s = screen.getBoundingClientRect(), r = node.getBoundingClientRect(), bottom = Math.min(s.bottom, form.getBoundingClientRect().top);
-    if (r.top < s.top || r.bottom - slack > bottom) screen.scrollTop += r.top - s.top - 16;
+    if (r.top < s.top || r.bottom - slack > bottom) screen.scrollTop += r.top - s.top - at;
   };
   // The start of a result (its command, then the headline: a grade, a verdict), when it is out of view: mark is the
   // line before the command.
-  const revealFrom = mark => { const first = mark ? mark.nextSibling : out.firstChild; if (first && first.isConnected) reveal(first); };
+  const revealFrom = (mark, at) => { const first = mark ? mark.nextSibling : out.firstChild; if (first && first.isConnected) reveal(first, 0, at); };
   const line = (text, cls = '') => {
     const d = el('div', 'ln ' + cls, text); out.appendChild(d); scroll();
     if (/\b(err|warn)\b/.test(cls)) announce(text);   // problems are always spoken
@@ -3273,11 +3274,16 @@
     // stay for crawlers that run scripts. A 404 and the homepage's whoami are drawn in full by the terminal, so their
     // server copies go entirely.
     const stat = document.getElementById('static');
+    // An IP page's server copy also has the terminal's command line (ipHead() in worker.js), and the terminal puts its own
+    // where that one is (px from the top of the screen) instead of 16 px down (reveal), so nothing above the table moves.
+    const serverCmd = stat && stat.querySelector('.echo');
+    const top = serverCmd ? serverCmd.getBoundingClientRect().top - screen.getBoundingClientRect().top : -1;
+    const echoAt = top >= 0 && top < screen.clientHeight / 2 ? top : undefined;
     // The /api page's plain-text reference goes too: the terminal prints it with links (`api`). So does the corrections
     // line (.fix), which the terminal prints after the result it belongs to (fixLine, ipinfoFix).
     if (stat && (selfP || (init && (init.kind === 'notfound' || init.kind === 'leakshare')))) stat.remove();
     else if (stat) {
-      stat.querySelectorAll('.head, .geo, dl, .api-ref, .badge-ref, .fix').forEach(n => n.remove());   // the report card prints its own badge Markdown
+      stat.querySelectorAll('.echo, .head, .geo, dl, .api-ref, .badge-ref, .fix').forEach(n => n.remove());   // the report card prints its own badge Markdown
       // What stays is put back at once, so the browser takes it for new rather than moved: it leaves the view in the
       // frame the terminal's result arrives in, and moved, it would count as a layout shift (CLS 0.2 to 0.5 on a phone)
       // though nothing on screen jumps. (Removed first: Chrome skips a node put back where it already is.)
@@ -3291,8 +3297,8 @@
     fast = hold = !!withResult;
     // That frame shows a result where the end of the boot leaves it (at its command when it is taller than the screen:
     // revealFrom), so nothing moves when the sponsored line or next: arrive (end()).
-    const settle = mark => requestAnimationFrame(() => { if (hold) { screen.scrollTop = screen.scrollHeight; revealFrom(mark); } });
-    const end = mark => { fast = hold = false; flushNext(); revealFrom(mark); };
+    const settle = mark => requestAnimationFrame(() => { if (hold) { screen.scrollTop = screen.scrollHeight; revealFrom(mark, echoAt); } });
+    const end = mark => { fast = hold = false; flushNext(); revealFrom(mark, echoAt); };
     await lines(['ipterm 0.2 · IP address lookup', 'type help for commands, or enter any IP address, domain or ASN'], 'sys');
 
     if (init && init.kind === 'notfound') { setLive(true); notFound(init); return focusInput(); }

@@ -4567,8 +4567,8 @@ function homeStatic(d, p) {
     `<div class="ln sys">ipterm 0.2 · IP address lookup</div><div class="ln sys">type help for commands, or enter any IP address, domain or ASN</div>` +
     `<div class="ln echo"><span class="ps1">guest@ipterm:~$ </span>whoami</div>` +
     `<div class="head"><span class="hip">whoami</span><span class="tag">IPv${p.v}</span><span class="tag ${pub ? 'pub' : 'priv'}">${pub ? 'public' : 'non-public'}</span><span class="tag">cloudflare edge</span>` +
-    // the terminal's [share] [copy] [md] (shareBar() in app.js), which wraps to a line of its own on a phone
-    `<span class="share js-only" aria-hidden="true"><span class="share-btn">share</span><span class="share-btn">copy</span><span class="share-btn">md</span></span></div>` +
+    // the terminal's [share] [copy] [md], which wraps to a line of its own on a phone
+    SHARE_SLOT + `</div>` +
     map + `<dl class="kv">` + row('your ip', esc(d.ip), 'big') +
     row('', 'This is your public IP address: the number websites and apps see when you connect. Its location is roughly where your internet provider is, not your home.', 'plain') +
     row(p.v === 4 ? 'IPv6' : 'IPv4', '<span class="ttl">checking…</span>', 'js-only') +
@@ -4687,7 +4687,8 @@ function ipPage(io, d, status, route = null) {
     const kind = CIDR.special(parseIp(ip))[0];
     return shell(io, { status, path, title: `${ip} · ${CIDR.kindWord(kind)} ${v} address | ipterm`, desc, noindex: !curatedIps().has(ip),
       initial: { kind: 'ip', query: ip, data: d }, body: staticBlock(ip, [v, kind], [['range', range]], summary,
-        `<p class="ln sys">Guides: <a href="/guides/find-router-ip">How to find your router's IP address</a> · <a href="/guides/private-ip-ranges">Private IP address ranges explained</a></p>`) });
+        `<p class="ln sys">Guides: <a href="/guides/find-router-ip">How to find your router's IP address</a> · <a href="/guides/private-ip-ranges">Private IP address ranges explained</a></p>`,
+        '', ipHead(ip, v, kind, false)) });
   }
   if (d.bogon) {
     // IPinfo's bogon (IPINFO_BOGON), an address the special-purpose table calls public: what the table says of it, if
@@ -4696,7 +4697,7 @@ function ipPage(io, d, status, route = null) {
     const lead = `${ip} is an ${v} address${listed ? ' ' + CIDR.rangeIn(words) : ''}.`, summary = `${lead} ${IPINFO_BOGON}.`;
     return shell(io, { status, path, title: `${ip} IP lookup: IPinfo lists it as a bogon | ipterm`, desc: descFit(summary, `${lead} IPinfo lists it as a bogon.`),
       noindex: true, initial: { kind: 'ip', query: ip, data: d },
-      body: staticBlock(ip, [v, 'bogon'], [['hostname', d.hostname], ['range', listed ? words : null]], summary) });
+      body: staticBlock(ip, [v, 'bogon'], [['hostname', d.hostname], ['range', listed ? words : null]], summary, '', '', ipHead(ip, v, 'bogon', false, d.source)) });
   }
   const place = [d.city, d.region, d.country || d.countryCode].filter(Boolean).join(', ');
   const owner = d.org ? d.org + (d.asn ? ` (${d.asn})` : '') : d.asn || '';
@@ -4735,7 +4736,7 @@ function ipPage(io, d, status, route = null) {
     (ipinfoFixes(d) ? IPINFO_FIX : '');
   return shell(io, { status, path, title, desc, noindex: start, initial: { kind: 'ip', query: ip, data: d },
     cache: d.blockLate ? 'no-store' : null,                // sent before its registry date arrived (withBlock)
-    body: staticBlock(ip, [v, 'public'], rows, summary, links, mapFrame(d)) });
+    body: staticBlock(ip, [v, 'public'], rows, summary, links, mapFrame(d), ipHead(ip, v, 'public', true, d.source)) });
 }
 
 // route: the routing of a public prefix (routeLookup()), { error } if it didn't load, or null for private ranges.
@@ -5029,8 +5030,23 @@ const andList = a => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' 
 // rows: [key, value]. A value is made a string and escaped, whatever its shape (upstream JSON can hold anything), unless
 // it is Markup.
 // map: an empty map frame between the header and the rows, as the terminal draws its map there (mapFrame()).
-function staticBlock(heading, tags, rows, summary, extra = '', map = '') {
-  return `<article class="static" id="static">${headHtml(heading, tags)}${map}${kvHtml(rows)}<p class="ln">${esc(summary)}</p>${extra}</article>`;
+// head: the header line, when it is drawn as the terminal's (ipHead()).
+function staticBlock(heading, tags, rows, summary, extra = '', map = '', head = headHtml(heading, tags)) {
+  return `<article class="static" id="static">${head}${map}${kvHtml(rows)}<p class="ln">${esc(summary)}</p>${extra}</article>`;
+}
+// An IP page's command line and header line as the terminal draws them for its lookup (echo() and render() in app.js):
+// `lookup <ip>`, then the address, its version, its kind (green when public, amber when not), where the data came from
+// in SRC's words, and [share] [copy] [md], which wraps to a line of its own on a phone. The swap then moves nothing
+// above the table: the terminal puts its command line where this one was (start() in app.js). The command line, the
+// source and the buttons only make sense with scripts and are hidden without them (app.css).
+const SRC_TAG = { edge: 'cloudflare edge', 'ipinfo-lite': 'ipinfo lite', 'ipinfo-core': 'ipinfo core', ipinfo: 'ipinfo', demo: 'sample data' };   // SRC in app.js
+// the terminal's [share] [copy] [md] (shareBar() in app.js), for a server copy's header line
+const SHARE_SLOT = '<span class="share js-only" aria-hidden="true"><span class="share-btn">share</span><span class="share-btn">copy</span><span class="share-btn">md</span></span>';
+function ipHead(ip, v, kind, pub, source) {
+  const tag = (cls, t) => `<span class="${cls}">${esc(t)}</span>`;
+  return `<div class="ln echo js-only" aria-hidden="true"><span class="ps1">guest@ipterm:~$ </span>lookup ${esc(ip)}</div>` +
+    `<div class="head"><span class="hip">${esc(ip)}</span>${tag('tag', v)}${tag('tag ' + (pub ? 'pub' : 'priv'), kind)}` +
+    (source ? tag('tag js-only', SRC_TAG[source] || source) : '') + SHARE_SLOT + '</div>';
 }
 // An empty map frame the size of the one the terminal draws for a placed address (geoBlock() in app.js), for the
 // homepage and a public address's page, which come with land.js (libsFor()): its rows then don't move when the map

@@ -30,6 +30,9 @@
 //    terminal's caption (geoNote in app.js, CITY_KM, [ world view ]) for a city, anycast or a country (whose radius it
 //    leaves out); the terminal drops it on boot, and it is hidden without scripts. What stays of the server's copy is
 //    put back as new on boot (start() in app.js), so it doesn't count as a layout shift as it leaves the view.
+// 8. An IP page's command line and header line (ipHead in src/worker.js) are the terminal's (echo, render, SRC and
+//    shareBar in app.js) for a public address, a resolver, a private address and an IPinfo bogon, and the terminal
+//    drops that command line and puts its own where it was (echoAt).
 //
 //   node tools/check_loading.mjs        (Node 22.15 or later: it loads the Worker through module.registerHooks)
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -275,7 +278,7 @@ for (const [path, want] of FRAMES) {
   const body = path === '/' ? await homeAt({ city: 'London', region: 'England', country: 'GB', latitude: '51.51', longitude: '-0.13' }) : (await run(path)).body;
   const cap = unesc(frameOf(body));
   const order = path === '/' ? /<\/span><\/div><figure class="geo"[\s\S]*?<\/figure><dl class="kv">/.test(body)
-    : /<article class="static" id="static"><div class="head">[^\n]*?<\/div><figure class="geo"[\s\S]*?<\/figure><dl class="kv">/.test(body);
+    : /<article class="static" id="static"><div class="ln echo js-only"[^\n]*?<\/div><div class="head">[^\n]*?<\/div><figure class="geo"[\s\S]*?<\/figure><dl class="kv">/.test(body);
   ok(cap === want && order, `${path}: an empty map frame between the head and the rows, captioned as the terminal's ("${cap}") with its [ world view ]`);
 }
 const de = unesc(frameOf((await run('/74.1.2.4')).body)), homeDe = unesc(frameOf(await homeAt({ country: 'DE' })));
@@ -288,11 +291,37 @@ for (const path of ['/74.1.2.3', '/74.1.2.4', '/74.1.2.5', '/8.8.8.8', '/192.168
   const body = (await run(path)).body, frame = (body.match(/<figure class="geo"/g) || []).length, land = scripts(body).some(s => s.name === 'land');
   ok(frame === (land ? 1 : 0), `${path}: ${frame ? 'a map frame and land.js' : 'no map frame and no land.js'}`);
 }
-ok(app.includes("stat.querySelectorAll('.head, .geo, dl, .api-ref, .badge-ref, .fix').forEach(n => n.remove());") &&
+ok(app.includes("stat.querySelectorAll('.echo, .head, .geo, dl, .api-ref, .badge-ref, .fix').forEach(n => n.remove());") &&
   app.includes("btn.textContent = m.mode === 'world' ? '[ zoom in ]' : '[ world view ]';") && /@media \(scripting: none\)\{ \.static \.geo,/.test(read('public/app.css')),
   'the terminal drops the frame when it draws its own map (whose button starts as [ world view ]), and without scripts it is hidden');
-ok(/stat\.querySelectorAll\('\.head, \.geo, dl, [^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*const parent = stat\.parentNode, at = stat\.nextSibling;\n\s*stat\.remove\(\); parent\.insertBefore\(stat, at\);/.test(app),
+ok(/stat\.querySelectorAll\('\.echo, \.head, \.geo, dl, [^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*const parent = stat\.parentNode, at = stat\.nextSibling;\n\s*stat\.remove\(\); parent\.insertBefore\(stat, at\);/.test(app),
   "what stays of the server's copy (its summary and links) is put back as new when the terminal takes over, so leaving the view doesn't count as a layout shift");
+
+console.log("-- an IP page's command line and header line (ipHead in src/worker.js), drawn as the terminal's (echo, render and shareBar in public/app.js)");
+const SRC_APP = Function(`return ${(/const SRC = (\{[^}]*\});/.exec(app) || [])[1]}`)(), SRC_W = Function(`return ${(/const SRC_TAG = (\{[^}]*\});/.exec(worker) || [])[1]}`)();
+ok(JSON.stringify(SRC_W) === JSON.stringify(SRC_APP), `the source tag names the source as the terminal does (SRC_TAG = SRC: ${Object.values(SRC_APP).join(', ')})`);
+const PS1 = (/el\('span', 'ps1', '([^']*)'\)/.exec(slice(app, '  function echo(cmd) {', '\n')) || [])[1];
+const SHARE = '<span class="share js-only" aria-hidden="true">' + barOrder.map(b => `<span class="share-btn">${b}</span>`).join('') + '</span>';
+const ipTop = (ip, tags) => `<article class="static" id="static"><div class="ln echo js-only" aria-hidden="true"><span class="ps1">${PS1}</span>lookup ${ip}</div>` +
+  `<div class="head"><span class="hip">${ip}</span>${tags}${SHARE}</div>`;
+const IP_HEADS = [
+  ['/74.1.2.3', '<span class="tag">IPv4</span><span class="tag pub">public</span><span class="tag js-only">ipinfo core</span>', 'public, placed'],
+  ['/74.1.2.4', '<span class="tag">IPv4</span><span class="tag pub">public</span><span class="tag js-only">ipinfo core</span>', 'public, a country only'],
+  ['/8.8.8.8', '<span class="tag">IPv4</span><span class="tag pub">public</span><span class="tag js-only">ipinfo core</span>', 'a resolver'],
+  ['/192.168.1.1', '<span class="tag">IPv4</span><span class="tag priv">private</span>', 'private: never looked up, so no source'],
+  ['/192.88.99.1', '<span class="tag">IPv4</span><span class="tag priv">bogon</span><span class="tag js-only">ipinfo core</span>', "IPinfo's bogon"],
+];
+for (const [path, tags, what] of IP_HEADS) {
+  const body = (await run(path)).body, want = ipTop(path.slice(1), tags);
+  ok(PS1 === 'guest@ipterm:~$ ' && body.includes(want), `${path} (${what}): the terminal's command line and header line, the script-only parts hidden without scripts${body.includes(want) ? '' : ': ' + (/<article class="static" id="static">[\s\S]*?<\/div><\/div>/.exec(body) || [''])[0].slice(0, 400)}`);
+}
+ok(app.includes("(init.kind === 'asn' ? 'asn ' : init.kind === 'whois' ? 'whois ' : init.kind === 'grade' ? 'grade ' : 'lookup ') + init.query;") &&
+  app.includes("head.append(el('span', 'hip', isSelf ? 'whoami' : ipText), el('span', 'tag', 'IPv' + p.v),") &&
+  app.includes("if (d && d.source) head.append(el('span', 'tag', SRC[d.source] || d.source));"),
+  "the terminal's command for an IP page is lookup <ip>, and its header line has the address, the version, the kind and the source");
+ok(/const serverCmd = stat && stat\.querySelector\('\.echo'\);/.test(app) && app.includes('revealFrom(mark, echoAt); } });') &&
+  app.includes('const end = mark => { fast = hold = false; flushNext(); revealFrom(mark, echoAt); };') && app.includes('screen.scrollTop += r.top - s.top - at;'),
+  "the terminal puts its command line where the server's copy had its own (echoAt), so nothing above the table moves");
 
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
