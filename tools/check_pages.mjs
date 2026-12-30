@@ -344,7 +344,7 @@ for (const [ip, kind, word, lead] of [
   const r = await run('/' + ip, { ua: GOOG }), h = head(r.body), v = ip.includes(':') ? 'IPv6' : 'IPv4';
   fits(`a non-public address, /${ip}`, h, lead);
   ok(h.title === `${ip} · ${word} ${v} address | ipterm` && CIDR.kindWord(kind) === word && CIDR.special(parseIp(ip))[0] === kind &&
-    article(r.body).includes(`<span class="tag">${v}</span> <span class="tag">${kind}</span>`) && !r.kinds.length,
+    article(r.body).includes(`<span class="tag">${v}</span> <span class="tag priv">${kind}</span>`) && !r.kinds.length,
     `  ... titled ${JSON.stringify(h.title)} as the terminal titles it, tagged ${kind}, with no outside request`);
 }
 // The indexed ones (SITEMAP_PATHS) are router and other well-known addresses: each titled by its kind, the RFC 1918
@@ -574,7 +574,7 @@ for (const [what, opts, api] of [['Googlebot', { ua: GOOG }, 'lite'], ['a browse
   const r = await run('/192.88.99.1', opts), h = head(r.body), a = article(r.body);
   fits(`/192.88.99.1 for ${what}, IPinfo ${api === 'lite' ? 'Lite' : 'Core'} answering bogon`, h, BOGON_LEAD);
   ok(r.status === 200 && h.title === BOGON_TITLE && ipTitle('192.88.99.1', r.data) === h.title && h.noindex &&
-    a.includes('<span class="tag">IPv4</span> <span class="tag">bogon</span>') && summaryOf(a) === `${BOGON_LEAD} ${IPINFO_SAYS}.` &&
+    a.includes('<span class="tag">IPv4</span> <span class="tag priv">bogon</span>') && summaryOf(a) === `${BOGON_LEAD} ${IPINFO_SAYS}.` &&
     unesc(rowOf(a, 'range')) === 'former 6to4 relay anycast range (192.88.99.0/24, deprecated by RFC 7526)' &&
     !/in the \.|undefined|null|vpn \/ proxy|public IPv4 address/.test(a) && [...r.kinds].sort().join() === ['dns', api].sort().join(),
     `  ... titled ${JSON.stringify(h.title)} (the terminal's title too), tagged bogon, in IPinfo's name; asked only ${r.kinds.join(' and ')}`);

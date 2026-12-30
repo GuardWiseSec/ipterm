@@ -581,7 +581,7 @@ ok(anyNote === 'anycast \u00b7 served from many locations' && !anyNote.includes(
   V.geoNote({}, { km: 1200, level: 'country' }, 'United States') === 'country-level only \u00b7 United States \u00b7 \u00b11,200 km',
   `the terminal's map caption: anycast ${JSON.stringify(anyNote)}; an ordinary address ${JSON.stringify(cityNote)}`);
 const OWN_NOTE = 'estimate \u00b7 can be far off', ownSays = /'(This is your public IP address: .+?)', 'plain'/;
-ok(V.geoNote({ source: 'edge' }, city, 'Columbus, Ohio, United States') === OWN_NOTE && worker.includes(`esc(city ? '${OWN_NOTE}' :`) &&
+ok(V.geoNote({ source: 'edge' }, city, 'Columbus, Ohio, United States') === OWN_NOTE && worker.includes(`city ? (d.source === 'edge' ? '${OWN_NOTE}' :`) &&
   ownSays.test(app) && ownSays.exec(app)[1] === (ownSays.exec(worker) || [])[1],
   `your own address: ${JSON.stringify(OWN_NOTE)}, no radius, and the homepage's copy says the same as the terminal`);
 ok(app.includes("const flagged = !anon && !!(pc && pc.anonymous);") && app.includes("`your IP ${pcWhy(pc)}, so this check can't tell whether you use a VPN.") &&

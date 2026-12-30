@@ -1,8 +1,11 @@
 // Applies saved display settings before the page paints, so a visitor who chose high contrast,
 // paper or "crt off" never sees a flash of the default glowing theme. Loaded by every page.
-// Also wires the light/dark switch in the header ([data-theme-toggle]) on every page.
+// Also wires the light/dark switch in the header ([data-theme-toggle]) on every page, and marks the page as one whose
+// scripts run (data-js), unless app.js then fails to load: app.css hides what only the terminal fills in without it.
 (() => {
   const d = document.documentElement;
+  d.dataset.js = '';
+  addEventListener('error', e => { if (/\/app\.js/.test((e.target && e.target.src) || '')) delete d.dataset.js; }, true);
   const DARK = ['phosphor', 'amber', 'ice', 'contrast'];
   const get = k => { try { return localStorage.getItem(k); } catch { return null; } };
   const put = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch {} };

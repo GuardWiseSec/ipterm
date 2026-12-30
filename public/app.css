@@ -145,8 +145,10 @@ button.cmd:focus-visible{outline:1px solid var(--accent);outline-offset:2px}
 .go-form input{flex:1 1 16em;min-width:0;font:inherit;color:var(--hi);background:var(--screen);border:1px solid var(--rule);border-radius:4px;padding:5px 8px}
 .go-form button{font:inherit;color:var(--fg);background:transparent;border:1px solid var(--rule);border-radius:4px;padding:5px 10px;cursor:pointer}
 .go-form input:focus-visible,.go-form button:focus-visible{outline:1px solid var(--accent);outline-offset:2px}
-/* the homepage's server copy reserves room for the map and the other IP version; without scripts neither fills in */
-@media (scripting: none){ .static .geo,.static .js-only{display:none} }
+/* the server's copy reserves room for the map and draws the terminal's command line and buttons; they go when no script
+   runs (off, blocked, or app.js didn't load), as nothing would fill them in: prefs.js sets data-js. (Not
+   @media (scripting: none), which only matches when the browser itself has scripts off.) */
+:root:not([data-js]) .static :is(.geo,.js-only){display:none}
 .ttl{color:var(--dim)}
 .bits-net{color:var(--accent)}
 .bits-host{color:var(--dim)}

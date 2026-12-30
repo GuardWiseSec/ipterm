@@ -42,14 +42,19 @@
   // On small screens a whole result doesn't fit; bring a key line (your IP) into view instead of the prompt. A touch
   // screen's prompt sticks over the screen's foot (app.css), so what it covers counts as out of view. slack: px at the
   // node's foot that may be hidden (the empty leading under the big IP's line).
-  const reveal = (node, slack = 0) => {
+  // at: where it goes, px from the top of the screen (a page's first result: where the server's copy had its command).
+  // It gets that much room above it, so the line before it ends at the screen's top edge instead of showing cut in half.
+  const reveal = (node, slack = 0, at = null) => {
     if (!node) return;
-    const s = screen.getBoundingClientRect(), r = node.getBoundingClientRect(), bottom = Math.min(s.bottom, form.getBoundingClientRect().top);
-    if (r.top < s.top || r.bottom - slack > bottom) screen.scrollTop += r.top - s.top - 16;
+    const s = screen.getBoundingClientRect(), bottom = Math.min(s.bottom, form.getBoundingClientRect().top);
+    let r = node.getBoundingClientRect();
+    if (r.top >= s.top && r.bottom - slack <= bottom) return;
+    if (at != null) { node.style.marginTop = at + 'px'; r = node.getBoundingClientRect(); }
+    screen.scrollTop += r.top - s.top - (at ?? 16);
   };
   // The start of a result (its command, then the headline: a grade, a verdict), when it is out of view: mark is the
   // line before the command.
-  const revealFrom = mark => { const first = mark ? mark.nextSibling : out.firstChild; if (first && first.isConnected) reveal(first); };
+  const revealFrom = (mark, at) => { const first = mark ? mark.nextSibling : out.firstChild; if (first && first.isConnected) reveal(first, 0, at); };
   const line = (text, cls = '') => {
     const d = el('div', 'ln ' + cls, text); out.appendChild(d); scroll();
     if (/\b(err|warn)\b/.test(cls)) announce(text);   // problems are always spoken
@@ -107,7 +112,7 @@
      land into a tiny mask canvas (one pixel per dot), then draws one dot per cell. */
   let GEO = window.IPTERM_GEO || null;
   const needGeo = () => lib('land', 'IPTERM_GEO').then(g => (GEO = g));   // before render() of a result that has a place
-  const ASPECT = 2.2, CITY_KM = 50, ZOOM_MS = 1400, PULSE_MS = 20000;
+  const ASPECT = 2.2, CITY_KM = 50, ZOOM_MS = 1400, PULSE_MS = 20000;   // (CITY_KM: also in mapFrame()'s caption, worker.js)
   // Some rings cross the antimeridian by jumping from 180 to -180 (Eurasia at 65°N and 69°N, Wrangel
   // Island at 71°N). Filled as they are, the jumps flip even-odd parity across the whole band, so each
   // ring is unwrapped into one continuous outline that may run past ±180 (paint() draws the path at
@@ -383,7 +388,7 @@
   function geoNote(d, loc, where) {
     const km = loc.km >= 1000 ? loc.km.toLocaleString('en-US') : loc.km;
     if (d.flags && d.flags.anycast) return 'anycast · served from many locations';
-    // Your own address (Cloudflare's data): no number, since the place can be a state or more off. As homeStatic() in worker.js.
+    // Your own address (Cloudflare's data): no number, since the place can be a state or more off. As mapFrame() in worker.js.
     if (d.source === 'edge' && loc.level === 'city') return 'estimate · can be far off';
     return loc.level === 'city' ? `approximate area · ±${km} km` : `country-level only · ${where} · ±${km} km`;
   }
@@ -3276,14 +3281,29 @@
     const init = readInitial();
     // The homepage carries your address (kind "self"), so there is nothing to ask the API for.
     const selfP = init && init.kind === 'self' && init.data ? parseIp(init.data.ip) : null;
-    // Server summary for no-JS visitors and crawlers. The terminal redraws its heading line and table,
-    // so only those go; the summary sentence and links stay for crawlers that run scripts. A 404 and
-    // the homepage's whoami are drawn in full by the terminal, so their server copies go entirely.
+    // Server summary for no-JS visitors and crawlers. The terminal redraws its heading line, map and table,
+    // so only those go (an IP page's map is an empty frame: mapFrame() in worker.js); the summary sentence and links
+    // stay for crawlers that run scripts. A 404 and the homepage's whoami are drawn in full by the terminal, so their
+    // server copies go entirely.
     const stat = document.getElementById('static');
+    // An IP page's server copy also has the terminal's command line (ipHead() in worker.js), and the terminal puts its own
+    // where that one is (px from the top of the screen) instead of 16 px down (reveal), so nothing above the table moves.
+    const serverCmd = stat && stat.querySelector('.echo');
+    const top = serverCmd ? serverCmd.getBoundingClientRect().top - screen.getBoundingClientRect().top : -1;
+    const echoAt = top >= 0 && top < screen.clientHeight / 2 ? top : null;
     // The /api page's plain-text reference goes too: the terminal prints it with links (`api`). So does the corrections
     // line (.fix), which the terminal prints after the result it belongs to (fixLine, ipinfoFix).
     if (stat && (selfP || (init && (init.kind === 'notfound' || init.kind === 'leakshare')))) stat.remove();
-    else if (stat) stat.querySelectorAll('.head, dl, .api-ref, .badge-ref, .fix').forEach(n => n.remove());   // the report card prints its own badge Markdown
+    else if (stat) {
+      stat.querySelectorAll('.echo, .head, .geo, dl, .api-ref, .badge-ref, .fix').forEach(n => n.remove());   // the report card prints its own badge Markdown
+      // What stays is put back at once, so the browser takes it for new rather than moved: it leaves the view in the
+      // frame the terminal's result arrives in, and moved, it would count as a layout shift (CLS 0.2 to 0.5 on a phone)
+      // though nothing on screen jumps. (Removed first: Chrome skips a node put back where it already is.) Not while you
+      // have text selected or a link focused in it, which that would drop.
+      const parent = stat.parentNode, at = stat.nextSibling, sel = getSelection();
+      const inUse = stat.contains(document.activeElement) || !!(sel && !sel.isCollapsed && sel.containsNode(stat, true));
+      if (!inUse) { stat.remove(); parent.insertBefore(stat, at); }
+    }
     // A page that came with its result (your whoami, a shared /8.8.8.8, a port's page, a shared leak test result) swaps the
     // server's copy for the terminal's in one frame (fast), instead of typing it out again row by row, and the screen
     // stays put meanwhile (hold). Commands run afterwards type out as usual.
@@ -3291,8 +3311,8 @@
     fast = hold = !!withResult;
     // That frame shows a result where the end of the boot leaves it (at its command when it is taller than the screen:
     // revealFrom), so nothing moves when the sponsored line or next: arrive (end()).
-    const settle = mark => requestAnimationFrame(() => { if (hold) { screen.scrollTop = screen.scrollHeight; revealFrom(mark); } });
-    const end = mark => { fast = hold = false; flushNext(); revealFrom(mark); };
+    const settle = mark => requestAnimationFrame(() => { if (hold) { screen.scrollTop = screen.scrollHeight; revealFrom(mark, echoAt); } });
+    const end = mark => { fast = hold = false; flushNext(); revealFrom(mark, echoAt); };
     await lines(['ipterm 0.2 · IP address lookup', 'type help for commands, or enter any IP address, domain or ASN'], 'sys');
 
     if (init && init.kind === 'notfound') { setLive(true); notFound(init); return focusInput(); }

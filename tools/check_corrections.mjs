@@ -279,7 +279,7 @@ ok([...new Set(appCallers('fixLine'))].sort().join() === 'apiHelp,portAbout,port
 ok([...new Set(appCallers('ipinfoFix'))].join() === 'lookup', 'only lookup() calls ipinfoFix(), for an address someone looked up');
 ok(app.includes("fixLine('/' + r.ip, 'resolver');") && app.includes('    if (res) await resolverAbout(res);\n    else if (d && !d.bogon) {\n      ipinfoFix(d);'),
   "the terminal's resolver block ends with the line about the field \"resolver\", in place of IPinfo's pointer");
-ok(app.includes("stat.querySelectorAll('.head, dl, .api-ref, .badge-ref, .fix')"), "on boot the server's copy of the line goes (.fix); the terminal prints its own");
+ok(app.includes("stat.querySelectorAll('.echo, .head, .geo, dl, .api-ref, .badge-ref, .fix')"), "on boot the server's copy of the line goes (.fix); the terminal prints its own");
 ok(app.includes("['sponsor', 'next', 'run-yours', 'badge-snip', 'fix']"), 'copy md leaves the line out');
 
 console.log("-- IP pages point to IPinfo's corrections instead (ipinfoFixes() in src/worker.js)");

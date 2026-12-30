@@ -4469,10 +4469,23 @@ async function loadShell(io) {
 // leakgrade.js for the leak test and a shared result. Commands typed later load what they need themselves (lib() in
 // public/app.js), from the addresses in #ipterm-libs. cidr.js and app.js go out with every page.
 const LIBS = ['land', 'ports', 'resolvers', 'leakgrade'];
+// The countries land.js can place (its countries table, which the Worker doesn't load). An address known only by a country
+// that isn't here (Reunion, Kosovo and Gibraltar, say, or Cloudflare's XX and T1) gets no map in the terminal
+// (locate() in app.js), so its page has neither land.js nor a map frame.
+const MAP_COUNTRIES = new Set((
+  'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BR BS BT BW BY ' +
+  'BZ CA CD CF CG CH CI CK CL CM CN CO CR CU CV CW CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK ' +
+  'FM FO FR GA GB GD GE GG GH GL GM GN GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS ' +
+  'IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH ' +
+  'MK ML MM MN MO MP MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK ' +
+  'PL PM PN PR PS PT PW PY QA RO RS RU RW SA SB SC SD SE SG SH SI SK SL SM SN SO SR SS ST SV SX SY SZ TC ' +
+  'TD TF TG TH TJ TL TM TN TO TR TT TW TZ UA UG US UY UZ VA VC VE VG VI VN VU WF WS YE ZA ZM ZW'
+).split(' '));
+const hasMap = d => (d.lat != null && d.lon != null) || (!!d.countryCode && MAP_COUNTRIES.has(String(d.countryCode).toUpperCase()));
 function libsFor(initial) {
   const k = initial && initial.kind, d = (initial && initial.data) || null, pub = d && !d.bogon;
   if (!k || k === 'self') return ['land'];
-  if (k === 'ip') return [pub && ((d.lat != null && d.lon != null) || d.countryCode) && 'land', !(d && d.bogon) && RESOLVERS.get(initial.query) && 'resolvers'].filter(Boolean);
+  if (k === 'ip') return [pub && hasMap(d) && 'land', !(d && d.bogon) && RESOLVERS.get(initial.query) && 'resolvers'].filter(Boolean);
   if (k === 'whois') return d && d.kind === 'ip' && RESOLVERS.get(d.query) ? ['resolvers'] : [];
   if (k === 'port' || (k === 'tool' && initial.tool === 'port')) return ['ports'];
   if (k === 'leakshare' || (k === 'tool' && initial.tool === 'leaktest')) return ['leakgrade'];
@@ -4557,10 +4570,7 @@ async function homePage(io) {
 function homeStatic(d, p) {
   const ctry = d.country ? d.country + (d.countryCode ? ` [${d.countryCode}]` : '') : d.countryCode;
   const place = [d.city, d.region, ctry].filter(Boolean).join(', ');
-  const city = d.lat != null && d.lon != null;
-  const map = city || d.countryCode
-    ? `<figure class="geo" aria-hidden="true"><canvas></canvas><figcaption class="geo-cap"><span>${esc(city ? 'estimate · can be far off' : 'country-level only · ' + (d.country || d.countryCode))}</span></figcaption></figure>`
-    : '';
+  const map = mapFrame(d);
   const link = (href, text) => `<a class="cmd" href="${esc(encodePath(href))}">${esc(text)}</a>`;
   const row = (k, html, cls = '') => `<dt${cls ? ` class="${cls}${cls === 'js-only' ? '' : 'l'}"` : ''}>${esc(k)}</dt><dd${cls ? ` class="${cls}"` : ''}>${html}</dd>`;
   const pub = !nonPublicReason(p);
@@ -4572,8 +4582,8 @@ function homeStatic(d, p) {
     `<div class="ln sys">ipterm 0.2 · IP address lookup</div><div class="ln sys">type help for commands, or enter any IP address, domain or ASN</div>` +
     `<div class="ln echo"><span class="ps1">guest@ipterm:~$ </span>whoami</div>` +
     `<div class="head"><span class="hip">whoami</span><span class="tag">IPv${p.v}</span><span class="tag ${pub ? 'pub' : 'priv'}">${pub ? 'public' : 'non-public'}</span><span class="tag">cloudflare edge</span>` +
-    // the terminal's [share] [copy] [md] (shareBar() in app.js), which wraps to a line of its own on a phone
-    `<span class="share js-only" aria-hidden="true"><span class="share-btn">share</span><span class="share-btn">copy</span><span class="share-btn">md</span></span></div>` +
+    // the terminal's [share] [copy] [md], which wraps to a line of its own on a phone
+    SHARE_SLOT + `</div>` +
     map + `<dl class="kv">` + row('your ip', esc(d.ip), 'big') +
     row('', 'This is your public IP address: the number websites and apps see when you connect. Its location is Cloudflare\'s estimate for your provider\'s address, not where you are: it can be a state or more away, especially on mobile or business networks.', 'plain') +
     row(p.v === 4 ? 'IPv6' : 'IPv4', '<span class="ttl">checking…</span>', 'js-only') +
@@ -4692,7 +4702,8 @@ function ipPage(io, d, status, route = null) {
     const kind = CIDR.special(parseIp(ip))[0];
     return shell(io, { status, path, title: `${ip} · ${CIDR.kindWord(kind)} ${v} address | ipterm`, desc, noindex: !curatedIps().has(ip),
       initial: { kind: 'ip', query: ip, data: d }, body: staticBlock(ip, [v, kind], [['range', range]], summary,
-        `<p class="ln sys">Guides: <a href="/guides/find-router-ip">How to find your router's IP address</a> · <a href="/guides/private-ip-ranges">Private IP address ranges explained</a></p>`) });
+        `<p class="ln sys">Guides: <a href="/guides/find-router-ip">How to find your router's IP address</a> · <a href="/guides/private-ip-ranges">Private IP address ranges explained</a></p>`,
+        '', ipHead(ip, v, kind, false)) });
   }
   if (d.bogon) {
     // IPinfo's bogon (IPINFO_BOGON), an address the special-purpose table calls public: what the table says of it, if
@@ -4701,7 +4712,7 @@ function ipPage(io, d, status, route = null) {
     const lead = `${ip} is an ${v} address${listed ? ' ' + CIDR.rangeIn(words) : ''}.`, summary = `${lead} ${IPINFO_BOGON}.`;
     return shell(io, { status, path, title: `${ip} IP lookup: IPinfo lists it as a bogon | ipterm`, desc: descFit(summary, `${lead} IPinfo lists it as a bogon.`),
       noindex: true, initial: { kind: 'ip', query: ip, data: d },
-      body: staticBlock(ip, [v, 'bogon'], [['hostname', d.hostname], ['range', listed ? words : null]], summary) });
+      body: staticBlock(ip, [v, 'bogon'], [['hostname', d.hostname], ['range', listed ? words : null]], summary, '', '', ipHead(ip, v, 'bogon', false, d.source)) });
   }
   const place = [d.city, d.region, d.country || d.countryCode].filter(Boolean).join(', ');
   const owner = d.org ? d.org + (d.asn ? ` (${d.asn})` : '') : d.asn || '';
@@ -4740,7 +4751,7 @@ function ipPage(io, d, status, route = null) {
     (ipinfoFixes(d) ? IPINFO_FIX : '');
   return shell(io, { status, path, title, desc, noindex: start, initial: { kind: 'ip', query: ip, data: d },
     cache: d.blockLate ? 'no-store' : null,                // sent before its registry date arrived (withBlock)
-    body: staticBlock(ip, [v, 'public'], rows, summary, links) });
+    body: staticBlock(ip, [v, 'public'], rows, summary, links, mapFrame(d), ipHead(ip, v, 'public', true, d.source)) });
 }
 
 // route: the routing of a public prefix (routeLookup()), { error } if it didn't load, or null for private ranges.
@@ -5033,8 +5044,40 @@ const andList = a => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' 
 
 // rows: [key, value]. A value is made a string and escaped, whatever its shape (upstream JSON can hold anything), unless
 // it is Markup.
-function staticBlock(heading, tags, rows, summary, extra = '') {
-  return `<article class="static" id="static">${headHtml(heading, tags)}${kvHtml(rows)}<p class="ln">${esc(summary)}</p>${extra}</article>`;
+// map: an empty map frame between the header and the rows, as the terminal draws its map there (mapFrame()).
+// head: the header line, when it is drawn as the terminal's (ipHead()).
+function staticBlock(heading, tags, rows, summary, extra = '', map = '', head = headHtml(heading, tags)) {
+  return `<article class="static" id="static">${head}${map}${kvHtml(rows)}<p class="ln">${esc(summary)}</p>${extra}</article>`;
+}
+// An IP page's command line and header line as the terminal draws them for its lookup (echo() and render() in app.js):
+// `lookup <ip>`, then the address, its version, its kind (green when public, amber when not), where the data came from
+// in SRC's words, and [share] [copy] [md], which wraps to a line of its own on a phone. The swap then moves nothing
+// above the table: the terminal puts its command line where this one was (start() in app.js). The command line, the
+// source and the buttons only make sense with scripts and are hidden without them (app.css). The spaces between the parts
+// aren't drawn (they are flex rows): they are for what reads the HTML as text, a text browser or a crawler.
+const SRC_TAG = { edge: 'cloudflare edge', 'ipinfo-lite': 'ipinfo lite', 'ipinfo-core': 'ipinfo core', ipinfo: 'ipinfo', demo: 'sample data' };   // SRC in app.js
+// the terminal's [share] [copy] [md] (shareBar() in app.js), for a server copy's header line
+const SHARE_SLOT = '<span class="share js-only" aria-hidden="true"><span class="share-btn">share</span> <span class="share-btn">copy</span> <span class="share-btn">md</span></span>';
+function ipHead(ip, v, kind, pub, source) {
+  const tag = (cls, t) => `<span class="${cls}">${esc(t)}</span>`;
+  return `<div class="ln echo js-only" aria-hidden="true"><span class="ps1">guest@ipterm:~$ </span>lookup ${esc(ip)}</div>` +
+    `<div class="head"><span class="hip">${esc(ip)}</span> ${tag('tag', v)} ${tag('tag ' + (pub ? 'pub' : 'priv'), kind)} ` +
+    (source ? tag('tag js-only', SRC_TAG[source] || source) + ' ' : '') + SHARE_SLOT + '</div>';
+}
+// An empty map frame the size of the one the terminal draws for a placed address (geoBlock() in app.js), for the
+// homepage and a public address's page, which come with land.js (libsFor()): its rows then don't move when the map
+// arrives. The caption is worded as the terminal's (geoNote(), with its [ world view ] button), so it wraps onto the
+// same number of lines, except that a country's radius is land.js's, which the Worker doesn't have. A city's is
+// CITY_KM in app.js; your own address's (Cloudflare's data) gets no number. No frame for a country land.js can't place
+// (hasMap()), where the terminal draws no map. Hidden without scripts (app.css); the terminal drops it on boot (start()
+// in app.js).
+function mapFrame(d) {
+  if (!hasMap(d)) return '';
+  const city = d.lat != null && d.lon != null;
+  const note = d.flags && d.flags.anycast ? 'anycast · served from many locations'
+    : city ? (d.source === 'edge' ? 'estimate · can be far off' : 'approximate area · ±50 km') : 'country-level only · ' + (d.country || d.countryCode);
+  return `<figure class="geo" aria-hidden="true"><canvas></canvas><figcaption class="geo-cap"><span>${esc(note)}</span> ` +
+    `<span class="geo-btn">[ world view ]</span></figcaption></figure>`;
 }
 // A result's header line and its rows (dl.kv), as staticBlock() draws them and a section under it does (resolverBlock):
 // the terminal drops both on boot and draws its own. Rows without a value are left out.

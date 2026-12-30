@@ -25,6 +25,17 @@
 //    PORTS.parse reads one, without ports.js; man leaktest reads its rubric when it runs; the homepage's server copy
 //    has the terminal's [share] [copy] [md] in its head line (shareBar's order); and a page that comes with its result
 //    draws it at once (fast, hold) for the kinds the Worker sends one with.
+// 7. The empty map frame (mapFrame in src/worker.js): the homepage and an IP page have one between the head and the
+//    rows exactly where the terminal draws a map (an IP page: exactly when it comes with land.js; neither for a country
+//    land.js has no entry for: MAP_COUNTRIES is its list), captioned as the terminal's caption (geoNote in app.js,
+//    CITY_KM, [ world view ]) for a city, anycast or a country (whose radius it leaves out); the terminal drops it on
+//    boot. It and the other script-only parts show only while scripts run (data-js, which prefs.js sets, and takes back
+//    when app.js fails to load). What stays of the server's copy is put back as new on boot (start() in app.js), so it
+//    doesn't count as a layout shift as it leaves the view, unless you have text selected or a link focused in it.
+// 8. An IP page's command line and header line (ipHead in src/worker.js) are the terminal's (echo, render, SRC and
+//    shareBar in app.js) for a public address, a resolver, a private address and an IPinfo bogon, with spaces between
+//    the parts for what reads the HTML as text, and the terminal drops that command line and puts its own where it was
+//    (echoAt), with the line before it ending at the screen's top edge (reveal).
 //
 //   node tools/check_loading.mjs        (Node 22.15 or later: it loads the Worker through module.registerHooks)
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -54,6 +65,12 @@ const reply = body => new Response(JSON.stringify(body), { headers: { 'content-t
 globalThis.fetch = async input => {
   const u = typeof input === 'string' ? input : input.url;
   const m = /^https:\/\/api\.ipinfo\.io\/(?:lookup|lite)\/([^?]+)/.exec(u);
+  // 74.1.2.4: placed in a country only; 74.1.2.5: anycast; 192.88.99.1: IPinfo's bogon (the map frames below)
+  if (m && m[1] === '192.88.99.1') return reply({ ip: '192.88.99.1', bogon: true });
+  if (m && m[1] === '74.1.2.4') return reply({ ip: '74.1.2.4', geo: { country: 'Germany', country_code: 'DE' }, as: { asn: 'AS3320', name: 'Deutsche Telekom AG', type: 'isp' } });
+  if (m && m[1] === '74.1.2.6') return reply({ ip: '74.1.2.6', geo: { country: 'Reunion', country_code: 'RE' }, as: { asn: 'AS3215', name: 'Orange', type: 'isp' } });   // not in land.js
+  if (m && m[1] === '74.1.2.5') return reply({ ip: '74.1.2.5', geo: { city: 'Ashburn', region: 'Virginia', country: 'United States', country_code: 'US', latitude: 39.04, longitude: -77.49 },
+    as: { asn: 'AS13335', name: 'Cloudflare, Inc.', type: 'hosting' }, is_anycast: true });
   if (m) return reply({ ip: decodeURIComponent(m[1]), geo: { city: 'Coral Springs', region: 'Florida', country: 'United States', country_code: 'US', latitude: 26.27, longitude: -80.27, timezone: 'America/New_York' },
     as: { asn: 'AS7922', name: 'Comcast Cable Communications, LLC', type: 'isp' }, asn: 'AS7922', as_name: 'Comcast Cable Communications, LLC', country_code: 'US', country: 'United States' });
   if (u.startsWith('https://cloudflare-dns.com/')) return reply({ Status: 0, Answer: [] });
@@ -100,7 +117,11 @@ const libsJson = body => { try { return JSON.parse((/<script type="application\/
 const bare = body => [...body.matchAll(/(?:src|href)="\/([a-z]+\.(?:js|css))(\?[^"]*)?"/g)].filter(m => VERSIONED.includes(m[1]) && !(m[2] || '').startsWith('?v=')).map(m => m[0]);
 
 console.log('-- which libraries a page sends (libsFor in src/worker.js)');
-const libsFor = Function('RESOLVERS', slice(worker, 'function libsFor(initial) {', '\n}\n') + '\n}\nreturn libsFor;')(R);
+const [MAP_COUNTRIES, hasMap] = Function(slice(worker, 'const MAP_COUNTRIES = ', 'function libsFor(initial) {') + 'return [MAP_COUNTRIES, hasMap];')();
+const libsFor = Function('RESOLVERS', 'hasMap', slice(worker, 'function libsFor(initial) {', '\n}\n') + '\n}\nreturn libsFor;')(R, hasMap);
+const geoWin = {}; Function('window', read('public/land.js'))(geoWin);
+ok(Object.keys(geoWin.IPTERM_GEO.countries).sort().join() === [...MAP_COUNTRIES].sort().join(),
+  `the Worker knows which countries land.js can place (MAP_COUNTRIES: ${MAP_COUNTRIES.size})`);
 const res8 = R.get('8.8.8.8') && !R.get('74.1.2.3');
 ok(res8, 'resolvers.js knows 8.8.8.8 and not 74.1.2.3 (the cases below rely on it)');
 const placed = { lat: 26.27, lon: -80.27, countryCode: 'US' };
@@ -108,6 +129,7 @@ const CASES = [
   ['the plain shell', null, ['land']], ['the homepage', { kind: 'self', data: { ip: '81.2.69.142' } }, ['land']],
   ['an address IPinfo places', { kind: 'ip', query: '74.1.2.3', data: placed }, ['land']],
   ['an address placed in a country only', { kind: 'ip', query: '74.1.2.3', data: { countryCode: 'US' } }, ['land']],
+  ['an address placed in a country only, one land.js has no entry for', { kind: 'ip', query: '74.1.2.3', data: { countryCode: 'RE' } }, []],
   ['an address IPinfo has no place for', { kind: 'ip', query: '74.1.2.3', data: {} }, []],
   ['a resolver\'s address', { kind: 'ip', query: '8.8.8.8', data: placed }, ['land', 'resolvers']],
   ['a resolver\'s address whose lookup failed', { kind: 'ip', query: '8.8.8.8', error: 'IPinfo did not answer' }, ['resolvers']],
@@ -241,7 +263,7 @@ ok(/leaktest: \['leaktest {3}or {3}leaktest --result <code>', "[^\n]*\n {6}\['le
   app.includes("if (m && m[5]) rows.push(...(typeof m[5] === 'function' ? m[5]() : m[5]));"), 'man leaktest reads its rubric from leakgrade.js when it runs, not when app.js starts');
 const home = (await run('/')).body, homeHead = (/<div class="static" id="static" data-nosnippet>[\s\S]*?<div class="head">([\s\S]*?)<\/div>/.exec(home) || [])[1] || '';
 const barOrder = [...slice(app, '  function shareBar(r) {', '  // Whether the Markdown leaves you out').matchAll(/btn\('([a-z]+)'/g)].map(m => m[1]);
-ok(barOrder.join() === 'share,copy,md' && homeHead.endsWith('<span class="share js-only" aria-hidden="true">' + barOrder.map(b => `<span class="share-btn">${b}</span>`).join('') + '</span>'),
+ok(barOrder.join() === 'share,copy,md' && homeHead.endsWith('<span class="share js-only" aria-hidden="true">' + barOrder.map(b => `<span class="share-btn">${b}</span>`).join(' ') + '</span>'),
   "the homepage's server copy ends its head line with the terminal's [share] [copy] [md], hidden without scripts");
 const kinds = JSON.parse((/const RESULT_KINDS = (\[[^\]]*\]);/.exec(app) || [])[1].replace(/'/g, '"'));
 ok(kinds.join() === 'ip,asn,whois,dns,mail,grade,cidr' && app.includes("const withResult = selfP || (init && (['port', 'leakshare'].includes(init.kind) || (RESULT_KINDS.includes(init.kind) && init.query)));") &&
@@ -262,6 +284,108 @@ ok(cleared === '' && said.join(' | ') === "A data source didn't respond. 74.1.2.
 ok(app.includes("s.anycast && 'Anycast: answered from many locations.'].filter(Boolean).join(' '), true);") &&
   app.includes("if (!L) return line('The leak test grader did not load. Reload the page and try again.', 'err');"),
   "the resolver block's announcement takes render()'s place; a shared result whose grader didn't load says so, not that the code is wrong");
+
+console.log("-- the empty map frame (mapFrame in src/worker.js) where the terminal draws a map (geoBlock in public/app.js)");
+const CITY_KM = Number((/CITY_KM = (\d+)/.exec(app) || [])[1]);
+const geoNote = Function(slice(app, '  function geoNote(', '  function geoBlock(') + 'return geoNote;')();
+const frameOf = body => (/<figure class="geo" aria-hidden="true"><canvas><\/canvas><figcaption class="geo-cap"><span>([^<]*)<\/span> <span class="geo-btn">\[ world view \]<\/span><\/figcaption><\/figure>/.exec(body) || [])[1];
+const unesc = s => s && s.replace(/&amp;/g, '&');
+// The homepage places you from Cloudflare's request.cf (edgeInfo), which a Request made here doesn't have.
+async function homeAt(cf) {
+  const req = new Request('https://ipterm.net/', { headers: { 'user-agent': CHROME, 'cf-connecting-ip': '81.2.69.142', ...NAV } });
+  Object.defineProperty(req, 'cf', { value: cf });
+  return (await W.fetch(req, env, { waitUntil() {}, passThroughOnException() {} })).text();
+}
+// what the terminal's caption says: ordinary city-level (CITY_KM), anycast (no radius), a country (its radius from land.js)
+const FRAMES = [
+  ['/74.1.2.3', geoNote({}, { km: CITY_KM, level: 'city' }, 'Coral Springs, Florida, United States')],
+  ['/74.1.2.5', geoNote({ flags: { anycast: true } }, { km: 0, level: 'city' }, 'Ashburn, Virginia, United States')],
+  ['/8.8.8.8', geoNote({}, { km: CITY_KM, level: 'city' }, 'Coral Springs, Florida, United States')],
+  ['/', geoNote({ source: 'edge' }, { km: CITY_KM, level: 'city' }, 'London, England, United Kingdom')],
+];
+for (const [path, want] of FRAMES) {
+  const body = path === '/' ? await homeAt({ city: 'London', region: 'England', country: 'GB', latitude: '51.51', longitude: '-0.13' }) : (await run(path)).body;
+  const cap = unesc(frameOf(body));
+  const order = path === '/' ? /<\/span><\/div><figure class="geo"[\s\S]*?<\/figure><dl class="kv">/.test(body)
+    : /<article class="static" id="static"><div class="ln echo js-only"[^\n]*?<\/div><div class="head">[^\n]*?<\/div><figure class="geo"[\s\S]*?<\/figure><dl class="kv">/.test(body);
+  ok(cap === want && order, `${path}: an empty map frame between the head and the rows, captioned as the terminal's ("${cap}") with its [ world view ]`);
+}
+const de = unesc(frameOf((await run('/74.1.2.4')).body)), homeDe = unesc(frameOf(await homeAt({ country: 'DE' })));
+ok(de === 'country-level only · Germany' && homeDe === de && geoNote({}, { km: 640, level: 'country' }, 'Germany').startsWith(de + ' · ±'),
+  `/74.1.2.4 and the homepage, placed in a country only: the terminal's caption without the radius, which is land.js's ("${de}")`);
+ok(!/<figure/.test(await homeAt({})), 'the homepage has no map frame when Cloudflare has no place for you (nor does the terminal draw a map)');
+ok(!/<figure/.test(await homeAt({ country: 'XK' })) && !/<figure/.test(await homeAt({ country: 'T1' })),
+  "... nor when it only knows a country that land.js can't place (Kosovo, or Cloudflare's T1 for Tor)");
+// An IP page has the frame exactly when it comes with land.js: the terminal draws a map there. (The homepage always
+// comes with land.js, for whoami.)
+for (const path of ['/74.1.2.3', '/74.1.2.4', '/74.1.2.5', '/74.1.2.6', '/8.8.8.8', '/192.168.1.1', '/192.88.99.1', '/2001:db8::1', '/port/22', '/AS13335', '/dns/example.test', '/whois/8.8.8.8', '/no-such-page']) {
+  const body = (await run(path)).body, frame = (body.match(/<figure class="geo"/g) || []).length, land = scripts(body).some(s => s.name === 'land');
+  ok(frame === (land ? 1 : 0), `${path}: ${frame ? 'a map frame and land.js' : 'no map frame and no land.js'}`);
+}
+ok(app.includes("stat.querySelectorAll('.echo, .head, .geo, dl, .api-ref, .badge-ref, .fix').forEach(n => n.remove());") &&
+  app.includes("btn.textContent = m.mode === 'world' ? '[ zoom in ]' : '[ world view ]';"),
+  'the terminal drops the frame when it draws its own map (whose button starts as [ world view ])');
+// Script-only parts (.geo, .js-only) are hidden unless prefs.js marked the page (data-js): scripts off or blocked, it never
+// does; app.js not loading, it takes the mark back.
+const page = { dataset: {} }, onError = [];
+Function('document', 'window', 'localStorage', 'addEventListener', read('public/prefs.js'))(
+  { documentElement: page, readyState: 'loading', addEventListener() {}, querySelectorAll: () => [] }, {}, { getItem: () => null },
+  (type, f, capture) => { if (type === 'error' && capture) onError.push(f); });
+const marks = ['js' in page.dataset];
+for (const target of [{ src: 'https://ipterm.net/land.js?v=1' }, { src: 'https://ipterm.net/app.js?v=1' }]) { onError.forEach(f => f({ target })); marks.push('js' in page.dataset); }
+onError.forEach(f => f({ target: {} }));                  // (an error thrown by a script: its target is the window)
+ok(marks.join() === 'true,true,false' && read('public/app.css').includes(':root:not([data-js]) .static :is(.geo,.js-only){display:none}') &&
+  /<script src="\/prefs\.js"><\/script>\n<link rel="stylesheet" href="\/app\.css">/.test(INDEX),
+  'the frame and the other script-only parts show only while scripts run: prefs.js marks the page before the first paint, and unmarks it if app.js (not another file) fails to load');
+ok(/stat\.querySelectorAll\('\.echo, \.head, \.geo, dl, [^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*const parent = stat\.parentNode, at = stat\.nextSibling, sel = getSelection\(\);/.test(app),
+  "what stays of the server's copy (its summary and links) is put back when the terminal has dropped the rest");
+const putBack = Function('stat', 'document', 'getSelection', slice(app, '      const parent = stat.parentNode, at = stat.nextSibling, sel', '\n    }\n'));
+function replaced(focused, selected) {                    // what start() does to #static with a link focused or text selected in it
+  const did = [], stat = { nextSibling: 'form', parentNode: { insertBefore: (n, at) => did.push(n === stat && at === 'form' ? 'put back' : 'misplaced') },
+    remove: () => did.push('removed'), contains: n => n === 'a link in it' };
+  putBack(stat, { activeElement: focused ? 'a link in it' : 'body' }, () => ({ isCollapsed: selected !== 'in it' && selected !== 'elsewhere', containsNode: () => selected === 'in it' }));
+  return did.join(', ');
+}
+ok(replaced() === 'removed, put back' && replaced(false, 'elsewhere') === 'removed, put back' && replaced(true) === '' && replaced(false, 'in it') === '',
+  "... as new, so leaving the view doesn't count as a layout shift, unless a link in it has the focus or text in it is selected, which that would drop");
+
+console.log("-- an IP page's command line and header line (ipHead in src/worker.js), drawn as the terminal's (echo, render and shareBar in public/app.js)");
+const SRC_APP = Function(`return ${(/const SRC = (\{[^}]*\});/.exec(app) || [])[1]}`)(), SRC_W = Function(`return ${(/const SRC_TAG = (\{[^}]*\});/.exec(worker) || [])[1]}`)();
+ok(JSON.stringify(SRC_W) === JSON.stringify(SRC_APP), `the source tag names the source as the terminal does (SRC_TAG = SRC: ${Object.values(SRC_APP).join(', ')})`);
+const PS1 = (/el\('span', 'ps1', '([^']*)'\)/.exec(slice(app, '  function echo(cmd) {', '\n')) || [])[1];
+const SHARE = '<span class="share js-only" aria-hidden="true">' + barOrder.map(b => `<span class="share-btn">${b}</span>`).join(' ') + '</span>';
+const ipTop = (ip, tags) => `<article class="static" id="static"><div class="ln echo js-only" aria-hidden="true"><span class="ps1">${PS1}</span>lookup ${ip}</div>` +
+  `<div class="head"><span class="hip">${ip}</span> ${tags} ${SHARE}</div>`;
+const IP_HEADS = [
+  ['/74.1.2.3', '<span class="tag">IPv4</span> <span class="tag pub">public</span> <span class="tag js-only">ipinfo core</span>', 'public, placed'],
+  ['/74.1.2.4', '<span class="tag">IPv4</span> <span class="tag pub">public</span> <span class="tag js-only">ipinfo core</span>', 'public, a country only'],
+  ['/8.8.8.8', '<span class="tag">IPv4</span> <span class="tag pub">public</span> <span class="tag js-only">ipinfo core</span>', 'a resolver'],
+  ['/192.168.1.1', '<span class="tag">IPv4</span> <span class="tag priv">private</span>', 'private: never looked up, so no source'],
+  ['/192.88.99.1', '<span class="tag">IPv4</span> <span class="tag priv">bogon</span> <span class="tag js-only">ipinfo core</span>', "IPinfo's bogon"],
+];
+for (const [path, tags, what] of IP_HEADS) {
+  const body = (await run(path)).body, want = ipTop(path.slice(1), tags);
+  const words = ((/<div class="head">([\s\S]*?)<\/div>/.exec(body) || [])[1] || '').replace(/<[^>]*>/g, '');
+  ok(words === [path.slice(1), ...[...tags.matchAll(/>([^<]+)<\/span>/g)].map(m => m[1]), ...barOrder].join(' '), `${path}: read as text, the header line keeps its words apart ("${words}")`);
+  ok(PS1 === 'guest@ipterm:~$ ' && body.includes(want), `${path} (${what}): the terminal's command line and header line, the script-only parts hidden without scripts${body.includes(want) ? '' : ': ' + (/<article class="static" id="static">[\s\S]*?<\/div><\/div>/.exec(body) || [''])[0].slice(0, 400)}`);
+}
+ok(app.includes("(init.kind === 'asn' ? 'asn ' : init.kind === 'whois' ? 'whois ' : init.kind === 'grade' ? 'grade ' : 'lookup ') + init.query;") &&
+  app.includes("head.append(el('span', 'hip', isSelf ? 'whoami' : ipText), el('span', 'tag', 'IPv' + p.v),") &&
+  app.includes("if (d && d.source) head.append(el('span', 'tag', SRC[d.source] || d.source));"),
+  "the terminal's command for an IP page is lookup <ip>, and its header line has the address, the version, the kind and the source");
+ok(/const serverCmd = stat && stat\.querySelector\('\.echo'\);/.test(app) && app.includes('revealFrom(mark, echoAt); } });') &&
+  app.includes('const end = mark => { fast = hold = false; flushNext(); revealFrom(mark, echoAt); };'),
+  "the terminal puts its command line where the server's copy had its own (echoAt), so nothing above the table moves");
+// reveal() on a stand-in screen 600 px tall at y 100: the line before the command ends at `before` px down the output, and
+// the command has a 10 px margin (.echo). Where do that line's foot and the command land, from the top of the screen?
+function landing(at, before = 40, height = 900, scrollTop = 500) {
+  const scr = { scrollTop, getBoundingClientRect: () => ({ top: 100, bottom: 700 }) }, node = { style: {} };
+  node.getBoundingClientRect = () => { const top = 100 + before + parseFloat(node.style.marginTop || 10) - scr.scrollTop; return { top, bottom: top + height }; };
+  Function('screen', 'form', slice(app, '  const reveal = (', '  // The start of a result (its command') + 'return reveal;')(scr, { getBoundingClientRect: () => ({ top: 650 }) })(node, 0, at);
+  return [100 + before - scr.scrollTop - 100, node.getBoundingClientRect().top - 100].join();
+}
+ok(landing(22) === '0,22' && landing(undefined) === '6,16' && landing(22, 40, 100, 0) === '40,50',
+  `... with that much room above it, so the line before it ends at the screen's top edge and isn't shown cut in half (22 px down: ${landing(22)}); other results go 16 px down as before, and one in view stays put`);
 
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

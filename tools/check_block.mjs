@@ -50,6 +50,7 @@ const W = Function('REGISTRY', 'ANSI', 'ansi', 'shell', 'RESOLVERS', [slice(work
   slice(worker, 'const plain = ', 'function asnText('), slice(worker, 'function connectionText(', 'function cidrPage('),
   slice(worker, 'const DESC_MAX', 'let SHELL = null;'),                              // the page's description (descFit)
   slice(worker, 'function staticBlock(', '/* ---------- robots'), slice(worker, 'const esc = ', 'const safeJson'),
+  slice(worker, 'const MAP_COUNTRIES = ', 'function libsFor(initial) {'),     // whether the page has a map frame (mapFrame, hasMap)
   // what ipPage asks of an address: is it a network's first address (netStart), curated, inside the block
   slice(worker, 'const V4 = ', 'function countryName('), slice(worker, 'let curated = null;', '// What an IPv4 address typed'),
   slice(worker, 'const SITEMAP_PATHS = [', '\n];') + '\n];', slice(worker, 'const addressesOf = ', 'const resolverPaths = '),
