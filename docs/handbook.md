@@ -1980,15 +1980,22 @@ asks for, and how rarely:
   `land.js`) have an empty frame the size of the terminal's map between the head and the rows (`mapFrame()` in
   `src/worker.js`). Its caption is worded like the terminal's (`geoNote()`, with its `[ world view ]` button), so it
   wraps onto as many lines. The exception is a country's radius, which only `land.js` knows, so a country-level
-  caption leaves it out. The terminal drops the frame as it draws its own map (`start()`), and it is hidden without
-  JavaScript.
+  caption leaves it out. The terminal drops the frame as it draws its own map (`start()`). An address known only by a
+  country `land.js` has no entry for (Réunion, Kosovo, Gibraltar and a dozen more, or Cloudflare's `T1` for Tor) gets no
+  map in the terminal, so no frame either: `MAP_COUNTRIES` in `src/worker.js` lists the ones it has, and
+  `tools/check_loading.mjs` fails if the two differ.
+- **What only the terminal fills in shows only while scripts run.** The frame, the command line, the source and the
+  buttons (`.geo`, `.js-only`) are hidden unless `prefs.js` has marked the page (`data-js` on `<html>`, before the
+  first paint). It never does with JavaScript off or blocked, and takes the mark back if `app.js` fails to load.
+  `@media (scripting: none)` alone missed the last two: a content blocker left an empty map box on the page.
 - **An IP page's command line and head line as the terminal's.** An IP page's server copy also starts the way the
   terminal's lookup does (`ipHead()`). First comes its command line (`guest@ipterm:~$ lookup <ip>`). Then the
   header line: the address, the version, the kind (green when public, amber when not), where the data came from in
   the terminal's words (`SRC_TAG`, the same as `SRC` in `app.js`), and `[share] [copy] [md]`, which wraps to a line
-  of its own on a phone. The command line, the source and the buttons are hidden without JavaScript. The terminal
-  puts its command line on the same pixel as the server's (`echoAt` in `start()`, instead of 16 px down), so
-  nothing above the table moves. The table of a public address's page used to move down by the map, the command
+  of its own on a phone. The parts have spaces between them, which aren't drawn, for what reads the HTML as text. The
+  terminal puts its command line on the same pixel as the server's (`echoAt` in `start()`, instead of 16 px down), with
+  that much room above it (`reveal()`), so nothing above the table moves and the boot line before it isn't left cut in
+  half at the top edge. The table of a public address's page used to move down by the map, the command
   line and the head's extra line as the terminal took over: 235 px on a phone (375×812), 346 px on a desktop
   (1280×800), and with the map frame alone still 59, 23 and 105 px (320×460). It now stays put at all three sizes,
   give or take a pixel of rounding. A private
@@ -2000,7 +2007,8 @@ asks for, and how rarely:
   links) leaves the view in the frame the terminal's result arrives in. Since it moved up there, Chrome counted it as
   a layout shift even though nothing on screen jumps: CLS 0.24 to 0.38 on an IP page, 0.49 on `/port/22` and 0.65 on
   `/AS13335` on a phone. `start()` now removes it and puts it straight back, so Chrome takes it for new, and new
-  content doesn't count. Those pages are now at 0.004 to 0.03. The 0.03 left is the preloaded fonts arriving after
+  content doesn't count. (Not while you have text selected or a link focused in it: that would drop either.) Those
+  pages are now at 0.004 to 0.03. The 0.03 left is the preloaded fonts arriving after
   the first paint of a cold load (the logo narrows, the prompt moves a few pixels), the same before and after.
 - **The prompt before the script.** The prompt is a form to `/go` with the command as `q`: Enter before `app.js` runs,
   or without JavaScript, goes to the page for what was typed (see "Address-bar search") instead of reloading the
@@ -2551,11 +2559,12 @@ Then `public/app.js` against stand-ins: `lib()` loads once from the page's addre
 null on a failure and tries again; `hrefFor()` links a port exactly as `PORTS.parse` reads one; and the homepage's
 server copy ends its head line with `shareBar()`'s buttons. Last the empty map frame: on the homepage and on an
 address placed by city, by country only, as anycast and as a resolver, it sits between the head and the rows with
-the caption `geoNote()` gives (`CITY_KM` included), and an IP page has one exactly when it comes with `land.js`.
+the caption `geoNote()` gives (`CITY_KM` included), an IP page has one exactly when it comes with `land.js`, and
+`MAP_COUNTRIES` is `land.js`'s list. `prefs.js` against a stand-in page: it marks it, and unmarks it when `app.js` fails.
 Then an IP page's command line and header line: for a public address, a resolver, a private address and an IPinfo
 bogon, the terminal's `lookup <ip>` with its prompt, the tags with the terminal's classes and source names (`SRC_TAG`
 the same as `SRC`), and `[share] [copy] [md]`; and the terminal dropping that command line and putting its own in
-its place.
+its place, with `reveal()` run on a stand-in screen (the line before it ends at the top edge).
 
 ## License
 

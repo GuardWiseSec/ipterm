@@ -42,11 +42,15 @@
   // On small screens a whole result doesn't fit; bring a key line (your IP) into view instead of the prompt. A touch
   // screen's prompt sticks over the screen's foot (app.css), so what it covers counts as out of view. slack: px at the
   // node's foot that may be hidden (the empty leading under the big IP's line).
-  // at: where it goes, px from the top of the screen (a page's first result: where the server's copy had its command)
-  const reveal = (node, slack = 0, at = 16) => {
+  // at: where it goes, px from the top of the screen (a page's first result: where the server's copy had its command).
+  // It gets that much room above it, so the line before it ends at the screen's top edge instead of showing cut in half.
+  const reveal = (node, slack = 0, at = null) => {
     if (!node) return;
-    const s = screen.getBoundingClientRect(), r = node.getBoundingClientRect(), bottom = Math.min(s.bottom, form.getBoundingClientRect().top);
-    if (r.top < s.top || r.bottom - slack > bottom) screen.scrollTop += r.top - s.top - at;
+    const s = screen.getBoundingClientRect(), bottom = Math.min(s.bottom, form.getBoundingClientRect().top);
+    let r = node.getBoundingClientRect();
+    if (r.top >= s.top && r.bottom - slack <= bottom) return;
+    if (at != null) { node.style.marginTop = at + 'px'; r = node.getBoundingClientRect(); }
+    screen.scrollTop += r.top - s.top - (at ?? 16);
   };
   // The start of a result (its command, then the headline: a grade, a verdict), when it is out of view: mark is the
   // line before the command.
@@ -3278,7 +3282,7 @@
     // where that one is (px from the top of the screen) instead of 16 px down (reveal), so nothing above the table moves.
     const serverCmd = stat && stat.querySelector('.echo');
     const top = serverCmd ? serverCmd.getBoundingClientRect().top - screen.getBoundingClientRect().top : -1;
-    const echoAt = top >= 0 && top < screen.clientHeight / 2 ? top : undefined;
+    const echoAt = top >= 0 && top < screen.clientHeight / 2 ? top : null;
     // The /api page's plain-text reference goes too: the terminal prints it with links (`api`). So does the corrections
     // line (.fix), which the terminal prints after the result it belongs to (fixLine, ipinfoFix).
     if (stat && (selfP || (init && (init.kind === 'notfound' || init.kind === 'leakshare')))) stat.remove();
@@ -3286,9 +3290,11 @@
       stat.querySelectorAll('.echo, .head, .geo, dl, .api-ref, .badge-ref, .fix').forEach(n => n.remove());   // the report card prints its own badge Markdown
       // What stays is put back at once, so the browser takes it for new rather than moved: it leaves the view in the
       // frame the terminal's result arrives in, and moved, it would count as a layout shift (CLS 0.2 to 0.5 on a phone)
-      // though nothing on screen jumps. (Removed first: Chrome skips a node put back where it already is.)
-      const parent = stat.parentNode, at = stat.nextSibling;
-      stat.remove(); parent.insertBefore(stat, at);
+      // though nothing on screen jumps. (Removed first: Chrome skips a node put back where it already is.) Not while you
+      // have text selected or a link focused in it, which that would drop.
+      const parent = stat.parentNode, at = stat.nextSibling, sel = getSelection();
+      const inUse = stat.contains(document.activeElement) || !!(sel && !sel.isCollapsed && sel.containsNode(stat, true));
+      if (!inUse) { stat.remove(); parent.insertBefore(stat, at); }
     }
     // A page that came with its result (your whoami, a shared /8.8.8.8, a port's page, a shared leak test result) swaps the
     // server's copy for the terminal's in one frame (fast), instead of typing it out again row by row, and the screen
