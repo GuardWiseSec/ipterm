@@ -580,6 +580,10 @@ const anyNote = V.geoNote(g, city, 'Mountain View, California, United States'), 
 ok(anyNote === 'anycast \u00b7 served from many locations' && !anyNote.includes('\u00b1') && cityNote === 'approximate area \u00b7 \u00b150 km' &&
   V.geoNote({}, { km: 1200, level: 'country' }, 'United States') === 'country-level only \u00b7 United States \u00b7 \u00b11,200 km',
   `the terminal's map caption: anycast ${JSON.stringify(anyNote)}; an ordinary address ${JSON.stringify(cityNote)}`);
+const OWN_NOTE = 'estimate \u00b7 can be far off', ownSays = /'(This is your public IP address: .+?)', 'plain'/;
+ok(V.geoNote({ source: 'edge' }, city, 'Columbus, Ohio, United States') === OWN_NOTE && worker.includes(`esc(city ? '${OWN_NOTE}' :`) &&
+  ownSays.test(app) && ownSays.exec(app)[1] === (ownSays.exec(worker) || [])[1],
+  `your own address: ${JSON.stringify(OWN_NOTE)}, no radius, and the homepage's copy says the same as the terminal`);
 ok(app.includes("const flagged = !anon && !!(pc && pc.anonymous);") && app.includes("`your IP ${pcWhy(pc)}, so this check can't tell whether you use a VPN.") &&
   V.pcWhy({ anonymous: true }).startsWith('has proxycheck.io\'s catch-all "anonymous" flag') &&
   app.includes("{ sum: 'unclear' }"), "leaktest still counts the catch-all flag alone as unclear, in the same words as a lookup");

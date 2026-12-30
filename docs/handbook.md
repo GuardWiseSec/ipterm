@@ -508,8 +508,11 @@ answers on a custom domain; set it to `true` to try it on `*.workers.dev` first.
 Each result with a location gets a dot-matrix map drawn on a canvas, with no map service involved.
 It marks the reported point and draws a ring for the uncertainty:
 
-- City-level results (your own IP, or other IPs without a token) get a 50 km "approximate area" ring.
+- City-level results for other IPs get a 50 km "approximate area" ring.
   IP location usually points at the ISP's hub, so treat the ring as a hint, not a boundary.
+- Your own IP gets the same lit area but no number: the caption says "estimate · can be far off", since
+  the city Cloudflare gives can be a state or more away (`geoNote()` in `public/app.js`, `homeStatic()` in
+  `src/worker.js`, worded the same).
 - Country-level results (IPinfo Lite) get a ring sized to the country, centered on its main landmass.
 - Anycast addresses (the `anycast` flag, from IPinfo Core or, without a token, IPinfo's free API, as on 8.8.8.8) are
   answered from many places, so the point is only the one their data lists: no ring, only the dot under it lights up,

@@ -4559,7 +4559,7 @@ function homeStatic(d, p) {
   const place = [d.city, d.region, ctry].filter(Boolean).join(', ');
   const city = d.lat != null && d.lon != null;
   const map = city || d.countryCode
-    ? `<figure class="geo" aria-hidden="true"><canvas></canvas><figcaption class="geo-cap"><span>${esc(city ? 'approximate area' : 'country-level only · ' + (d.country || d.countryCode))}</span></figcaption></figure>`
+    ? `<figure class="geo" aria-hidden="true"><canvas></canvas><figcaption class="geo-cap"><span>${esc(city ? 'estimate · can be far off' : 'country-level only · ' + (d.country || d.countryCode))}</span></figcaption></figure>`
     : '';
   const link = (href, text) => `<a class="cmd" href="${esc(encodePath(href))}">${esc(text)}</a>`;
   const row = (k, html, cls = '') => `<dt${cls ? ` class="${cls}${cls === 'js-only' ? '' : 'l'}"` : ''}>${esc(k)}</dt><dd${cls ? ` class="${cls}"` : ''}>${html}</dd>`;
@@ -4575,7 +4575,7 @@ function homeStatic(d, p) {
     // the terminal's [share] [copy] [md] (shareBar() in app.js), which wraps to a line of its own on a phone
     `<span class="share js-only" aria-hidden="true"><span class="share-btn">share</span><span class="share-btn">copy</span><span class="share-btn">md</span></span></div>` +
     map + `<dl class="kv">` + row('your ip', esc(d.ip), 'big') +
-    row('', 'This is your public IP address: the number websites and apps see when you connect. Its location is roughly where your internet provider is, not your home.', 'plain') +
+    row('', 'This is your public IP address: the number websites and apps see when you connect. Its location is Cloudflare\'s estimate for your provider\'s address, not where you are: it can be a state or more away, especially on mobile or business networks.', 'plain') +
     row(p.v === 4 ? 'IPv6' : 'IPv4', '<span class="ttl">checking…</span>', 'js-only') +
     (host ? row('hostname', host) : '') + (net ? row('network', net) : '') +
     (net && pub ? row('registry', link('/whois/' + d.ip, 'whois ' + d.ip)) : '') +

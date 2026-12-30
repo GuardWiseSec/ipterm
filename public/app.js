@@ -383,6 +383,8 @@
   function geoNote(d, loc, where) {
     const km = loc.km >= 1000 ? loc.km.toLocaleString('en-US') : loc.km;
     if (d.flags && d.flags.anycast) return 'anycast · served from many locations';
+    // Your own address (Cloudflare's data): no number, since the place can be a state or more off. As homeStatic() in worker.js.
+    if (d.source === 'edge' && loc.level === 'city') return 'estimate · can be far off';
     return loc.level === 'city' ? `approximate area · ±${km} km` : `country-level only · ${where} · ±${km} km`;
   }
 
@@ -783,7 +785,7 @@
     if (fig) { out.appendChild(fig); kick(); scroll(); }
 
     const rows = [];
-    if (isSelf) rows.push(['your ip', ipText, 'big'], ['', 'This is your public IP address: the number websites and apps see when you connect. Its location is roughly where your internet provider is, not your home.', 'plain']);
+    if (isSelf) rows.push(['your ip', ipText, 'big'], ['', 'This is your public IP address: the number websites and apps see when you connect. Its location is Cloudflare\'s estimate for your provider\'s address, not where you are: it can be a state or more away, especially on mobile or business networks.', 'plain']);
     if (isSelf && live) {                      // the other IP version fills in when it arrives
       const want = p.v === 4 ? 6 : 4, slot = el('span', 'ttl', 'checking…');
       rows.push(['IPv' + want, slot]);
@@ -2444,7 +2446,7 @@
     portcheck: 'port', resolvers: 'public-dns', publicdns: 'public-dns', shortcuts: 'keys', bindkey: 'keys', tracert: 'traceroute', mtr: 'traceroute', tracepath: 'traceroute', trace: 'traceroute', dir: 'ls', logout: 'exit', quit: 'exit' };
   // man <command>: [synopsis, description, examples, see also, curl paths]
   const MAN = {
-    whoami: ['whoami', "your public IP address, the network (ISP) it belongs to and its approximate location: what every website you visit sees. The location is usually your provider's nearest hub, not your home.",
+    whoami: ['whoami', "your public IP address, the network (ISP) it belongs to and its approximate location: what every website you visit sees. The location is Cloudflare's estimate for your provider's address, not where you are: it can be a state or more away, especially on mobile or business networks.",
       ['whoami'], ['leaktest', 'lookup', 'copy'], ['', '/me', '/json', '/text', '/city', '/line']],
     // The sixth entry: the grading rubric, from leakgrade.js (also on the /leaktest page and in docs/handbook.md), read when
     // man runs (after it loads leakgrade.js).
