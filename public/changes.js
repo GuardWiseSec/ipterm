@@ -5,7 +5,7 @@
    linked on the page; optional)]. */
 (function (root) {
   const LIST = [
-    ['2026-12-30', 'Your own location says how far to trust it. It is Cloudflare\'s estimate for your provider\'s address and can be a state or more away, especially on mobile or business networks. Before, the map drew a 50 km radius, which was a fixed number and not a measured one.',
+    ['2026-12-31', 'Your own location says how far to trust it. It is Cloudflare\'s estimate for your provider\'s address and can be a state or more away, especially on mobile or business networks. Before, the map drew a 50 km radius, which was a fixed number and not a measured one.',
       ['/']],
     ['2026-11-20', 'Phones: the terminal keeps its height, the command box stays in view, long values wrap instead of running off the screen, and tapping the command box no longer zooms the page on an iPhone. Pages load faster: each sends only the scripts it uses, your browser no longer asks for the site\'s scripts and stylesheet again on every page, and a page that comes with its result shows it at once instead of typing it out again.'],
     ['2026-10-31', 'whois of an ARIN address or AS number answers even when ARIN\'s own server fails, as it often does for Cloudflare: ARIN\'s record comes through RIPEstat instead, marked "relayed by RIPEstat" with how ARIN failed, and a block ARIN passed on to another registry comes from that registry. Before, whois said ARIN\'s server had failed and to try again.',
